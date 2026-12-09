@@ -987,7 +987,8 @@ function finBody(){
     <span class="num" style="font-weight:600">${mny(x.valor)}</span>
     <span class="pill ${st==='pago'?'ok':st==='atrasado'?'bad':st==='cancelado'?'':'warn'}">${st==='pago'?'Pago':st==='atrasado'?'Atrasado':st==='cancelado'?'Cancelado':'A vencer'}</span>
     ${x.status==='pendente'?`<button class="btn sm" data-act="pagar" data-id="${x.id}">Marcar pago</button><button class="btn sm ghost" data-act="cancelpag" data-id="${x.id}">Cancelar</button>`
-     :x.status==='pago'?`<button class="btn sm ghost" data-act="desfazerpag" data-id="${x.id}">Desfazer</button>`:''}</div>`}).join('');
+     :x.status==='pago'?`<button class="btn sm ghost" data-act="desfazerpag" data-id="${x.id}">Desfazer</button>`:''}
+    ${S.confirm==='pgdel:'+x.id?`<span class="row" style="gap:6px"><span class="small">Excluir este pagamento?</span><button class="btn bad sm" data-act="delpag" data-id="${x.id}">Sim, excluir</button><button class="btn sm" data-act="cancelconfirm">Não</button></span>`:`<button class="btn sm" data-act="editpag" data-id="${x.id}">Editar</button><button class="btn sm bad" data-act="askconfirm" data-c="pgdel:${x.id}">Excluir</button>`}</div>`}).join('');
   return`<div class="list">${rows||'<div class="empty">Nenhum pagamento neste filtro.</div>'}</div>`;
 }
 const mesLbl=m=>{const [y,n]=m.split('-').map(Number);return new Date(y,n-1,1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'})};
@@ -1465,6 +1466,19 @@ const A={
   async notaenviar(d){const r=await run(()=>api.nfse({acao:'emitir',nota_id:d.id}));await run(loadFin);render();notaMsg(r)},
   async notastatus(d){const r=await run(()=>api.nfse({acao:'status',nota_id:d.id}));await run(loadFin);render();if(r&&r.ok)toast('Situação atualizada')},
   async notacancel(d){if(!confirm('Marcar esta nota como cancelada aqui no sistema? (O cancelamento na prefeitura/Notaas é feito à parte.)'))return;await run(()=>api.update('notas_fiscais',d.id,{status:'cancelada'}),'Nota marcada como cancelada');await run(loadFin);render()},
+  editpag(d){const x=S.fin.find(y=>y.id===d.id);if(!x)return;const p=pacById(x.paciente_id);
+    simpleModal('Editar pagamento',`<div class="grid"><label class="wide">Paciente<input value="${esc(p?p.nome.replace(' (exemplo)',''):'Paciente')}" disabled></label>
+     <label>Valor<input name="valor" data-money inputmode="numeric" autocomplete="off" value="${brl(x.valor)}" required></label>
+     <label>Forma<select name="forma">${opts(FORMAS,x.forma)}</select></label>
+     <label>Vencimento<input name="vencimento" type="date" value="${x.vencimento||''}"></label>
+     <label>Situação<select name="status"><option value="pendente"${x.status==='pendente'?' selected':''}>Pendente</option><option value="pago"${x.status==='pago'?' selected':''}>Pago</option><option value="cancelado"${x.status==='cancelado'?' selected':''}>Cancelado</option></select></label>
+     <label>Data do pagamento<input name="data_pagamento" type="date" value="${x.data_pagamento||''}"></label></div>`,'editpag',x.id)},
+  async delpag(d){S.confirm=null;
+    const ns=(S.notas||[]).filter(n=>n.pagamento_id===d.id);
+    if(ns.some(n=>n.status==='emitida'||n.status==='processando')){toast('Este pagamento tem nota fiscal emitida ou em processamento. Cancele a nota antes de excluir.');render();return}
+    try{for(const n of ns){if(n.status==='cancelada')await api.update('notas_fiscais',n.id,{pagamento_id:null});else await api.remove('notas_fiscais',n.id)}
+      await api.remove('pagamentos',d.id);toast('Pagamento excluído')}catch(e){toast('Não foi possível excluir: '+(e.message||e))}
+    await run(loadFin);render()},
   async desfazerpag(d){await run(()=>api.update('pagamentos',d.id,{status:'pendente',data_pagamento:null}),'Pagamento voltou para pendente');await run(loadFin);render()},
   async cancelpag(d){await run(()=>api.update('pagamentos',d.id,{status:'cancelado'}),'Pagamento cancelado');await run(loadFin);render()},
   async atualizar(){toast('Atualizando…');await refreshAtual(true);await checkVersion(true)},
@@ -1527,6 +1541,10 @@ const SUB={
     await run(loadFicha)},
   async edittrat(f,id){await run(async()=>{await tratSaveProc(f);await api.update('tratamentos',id,tratData(f))},'Tratamento atualizado');closeModal();await run(loadFicha)},
   async newproc(f){await run(()=>api.insert('procedimentos',{nome:f.nome.trim(),especialidade:f.especialidade,valor:+f.valor,ativo:true}),'Procedimento adicionado');closeModal();await run(loadBase);render()},
+  async editpag(f,id){const val=moneyVal(f.valor);if(!(val>0)){toast('Informe o valor.');return}
+    const pago=f.status==='pago';
+    let ok=false;await run(async()=>{await api.update('pagamentos',id,{valor:val,forma:f.forma,vencimento:f.vencimento||null,status:f.status,data_pagamento:pago?(f.data_pagamento||ymd(new Date())):null});ok=true},'Pagamento atualizado');
+    if(!ok)return;closeModal();await run(loadFin);render()},
   async editproc(f,id){await run(()=>api.update('procedimentos',id,{nome:f.nome.trim(),especialidade:f.especialidade,valor:+f.valor}),'Procedimento atualizado');closeModal();await run(loadBase);render()},
   orcgen(f){orcGen(f)},
   async newtrat(f){await run(async()=>{await tratSaveProc(f);await api.insert('tratamentos',{...tratData(f),paciente_id:S.pid})},'Tratamento cadastrado');closeModal();await run(loadFicha)},
