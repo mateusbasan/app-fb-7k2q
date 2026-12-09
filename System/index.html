@@ -1044,6 +1044,8 @@ function notaGrupos(){
 /* ===================== registrar pagamento recebido ===================== */
 const pacTodos=()=>[...S.pac].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
 const pacLabelTodos=p=>pacLabel(p)+(p.ativo===false?' (inativo)':'');
+const moneyVal=v=>{const d=String(v||'').replace(/\D/g,'');return d?Math.round(+d)/100:0};
+function moneyMask(el){const d=el.value.replace(/\D/g,'').replace(/^0+/,'');el.value=d?brl(+d/100):''}
 function recPend(pid){
   const L=S.fin.filter(x=>x.paciente_id===pid&&x.status==='pendente').sort((a,b)=>(a.vencimento||'9999')<(b.vencimento||'9999')?-1:1);
   if(!L.length)return'';
@@ -1056,9 +1058,7 @@ function recpagModal(pid){
    <datalist id="dlrp">${pacTodos().map(x=>`<option value="${esc(pacLabelTodos(x))}"></option>`).join('')}</datalist></div>
    <div id="rppend">${p?recPend(p.id):''}</div>
    <div class="small muted">Para um pagamento novo, preencha abaixo:</div>
-   <div class="grid"><label class="wide">Tratamento (opcional)<select name="tratamento_id" id="rptr">${recTratOpts(p?.id)}</select></label>
-   <label class="wide">Descrição<input name="descricao" placeholder="Ex.: Entrada, consulta, parcela"></label>
-   <label>Valor recebido (R$)<input name="valor" type="number" step="0.01" min="0.01" required></label><label>Forma<select name="forma">${opts(FORMAS,'pix')}</select></label>
+   <div class="grid"><label>Valor recebido<input name="valor" data-money inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" required></label><label>Forma<select name="forma">${opts(FORMAS,'pix')}</select></label>
    <label>Data do pagamento<input name="data" type="date" required value="${ymd(new Date())}"></label></div>`,'recpag')}
 function pagBar(){
   if(!S.pagFooter||!S.canFin)return'';
@@ -1490,14 +1490,14 @@ function evolPag(pid){
   const pend=S.fin.filter(x=>x.paciente_id===pid&&x.status==='pendente').sort((a,b)=>(a.vencimento||'9999')<(b.vencimento||'9999')?-1:1);
   return`<div class="wide card" style="margin:0;display:flex;flex-direction:column;gap:10px"><label>Houve pagamento hoje?<select name="pg" required data-change="evolpg"><option value="">— Escolha —</option><option value="nao">Não houve pagamento</option>${pend.map(x=>`<option value="${x.id}">Paciente pagou: ${esc(x.descricao||'Pagamento')} · ${brl(x.valor)}${x.vencimento?' (vence '+dBR(x.vencimento)+')':''}</option>`).join('')}<option value="novo">Registrar um novo pagamento</option></select></label>
    <label id="pgnota" style="display:none">Nota fiscal deste tratamento<select name="pg_nota"><option value="sim">Lançar nota</option><option value="nao">Não lançar nota</option></select></label>
-   <div id="pgnovo" style="display:none"><div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label>Valor recebido (R$)<input name="pg_valor" type="number" step="0.01" min="0.01" inputmode="decimal"></label><label>Forma<select name="pg_forma">${opts(FORMAS,'pix')}</select></label>
-   <label class="wide">Tratamento (opcional)<select name="pg_trat">${recTratOpts(pid)}</select></label><label class="wide">Descrição<input name="pg_desc" placeholder="Ex.: Entrada, consulta, parcela"></label></div></div></div>`;
+   <div id="pgnovo" style="display:none"><div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label>Valor recebido<input name="pg_valor" data-money inputmode="numeric" autocomplete="off" placeholder="R$ 0,00"></label><label>Forma<select name="pg_forma">${opts(FORMAS,'pix')}</select></label></div></div></div>`;
 }
 const SUB={
   async recpag(fd){
     const p=S.pac.find(x=>pacLabelTodos(x)===fd.paciente||pacLabel(x)===fd.paciente);
     if(!p){toast('Escolha um paciente da lista.');return}
-    const row=clean({paciente_id:p.id,tratamento_id:fd.tratamento_id,descricao:fd.descricao||'Pagamento',valor:+fd.valor,forma:fd.forma,parcelas:1,vencimento:fd.data,data_pagamento:fd.data,status:'pago'});
+    const val=moneyVal(fd.valor);if(!(val>0)){toast('Informe o valor recebido.');return}
+    const row=clean({paciente_id:p.id,descricao:'Pagamento',valor:val,forma:fd.forma,parcelas:1,vencimento:fd.data,data_pagamento:fd.data,status:'pago'});
     const r=await run(()=>api.insert('pagamentos',row),'Pagamento registrado');if(!r)return;
     S.pagFooter=null;closeModal();await run(loadFin);render();
     const k=r.tratamento_id?'t:'+r.tratamento_id:'p:'+r.id;if(!S.notasOff&&notaGrupos().some(x=>x.k===k))notaModal(k)},
@@ -1532,14 +1532,14 @@ const SUB={
   async newtrat(f){await run(async()=>{await tratSaveProc(f);await api.insert('tratamentos',{...tratData(f),paciente_id:S.pid})},'Tratamento cadastrado');closeModal();await run(loadFicha)},
   async saveevol(f,id){
     const {pg,pg_valor,pg_forma,pg_trat,pg_desc,pg_nota,...resto}=f;const row=clean({...resto});
-    if(!id&&S.canFin&&pg==='novo'&&!(+pg_valor>0)){toast('Informe o valor do pagamento.');return}
+    if(!id&&S.canFin&&pg==='novo'&&!(moneyVal(pg_valor)>0)){toast('Informe o valor do pagamento.');return}
     let r;
     if(id){r=await run(()=>api.update('evolucoes',id,row),'Evolução salva')}else r=await run(()=>api.insert('evolucoes',{...row,paciente_id:S.pid}),'Evolução registrada');
     if(!r)return;
     let pgFeito=null;
     if(!id&&S.canFin&&pg&&pg!=='nao'){
       const hoje=ymd(new Date());
-      if(pg==='novo')pgFeito=await run(()=>api.insert('pagamentos',clean({paciente_id:S.pid,tratamento_id:pg_trat,descricao:pg_desc||'Pagamento',valor:+pg_valor,forma:pg_forma,parcelas:1,vencimento:hoje,data_pagamento:hoje,status:'pago'})),'Pagamento registrado');
+      if(pg==='novo')pgFeito=await run(()=>api.insert('pagamentos',clean({paciente_id:S.pid,tratamento_id:pg_trat,descricao:'Pagamento',valor:moneyVal(pg_valor),forma:pg_forma,parcelas:1,vencimento:hoje,data_pagamento:hoje,status:'pago'})),'Pagamento registrado');
       else pgFeito=await run(()=>api.update('pagamentos',pg,{status:'pago',data_pagamento:hoje}),'Pagamento registrado');
     }
     closeModal();await run(loadFicha);await run(loadPendHoje);
@@ -1624,9 +1624,10 @@ document.addEventListener('input',e=>{
   if(e.target.id==='procq'){S.pq=e.target.value;const p=e.target.selectionStart;render();const n=$('#procq');n.focus();n.setSelectionRange(p,p);return}
   if(e.target.id==='cep'){buscaCep(e.target);return}
   if(e.target.id==='dnasc'){const v=e.target.value,i=v?idade(v):null;$('#dage').textContent=idadeTxt(v);const r=$('#resp');if(r)r.classList.toggle('hide',!(v&&i<18));return}
+  if(e.target.dataset&&e.target.dataset.money!==undefined){moneyMask(e.target);return}
   if(e.target.id==='cq'){S.cq=e.target.value;$('#clist').innerHTML=clist();return}
   if(e.target.id==='fq'){S.fq=e.target.value;$('#fbody').innerHTML=finBody();return}
-  if(e.target.id==='rppac'){const p=S.pac.find(x=>pacLabelTodos(x)===e.target.value);$('#rptr').innerHTML=recTratOpts(p?.id);$('#rppend').innerHTML=p?recPend(p.id):''}
+  if(e.target.id==='rppac'){const p=S.pac.find(x=>pacLabelTodos(x)===e.target.value);$('#rppend').innerHTML=p?recPend(p.id):''}
   if(e.target.id==='pgpac'){const p=S.pac.find(x=>pacLabel(x)===e.target.value);$('#pgtr').innerHTML='<option value="">—</option>'+(p?S.trAll.filter(t=>t.paciente_id===p.id&&t.status!=='cancelado').map(t=>`<option value="${t.id}">${esc(t.descricao)}</option>`).join(''):'');return}
 if(e.target.id==='busca'){S.busca=e.target.value;const q=norm(S.busca.trim());
   const list=S.pac.filter(p=>p.ativo!==false).filter(p=>!q||norm(p.nome).includes(q)||String(p.codigo)===q||(p.cpf||'').includes(q)||(p.celular||'').includes(q));$('#plist').innerHTML=plist(list)}});
