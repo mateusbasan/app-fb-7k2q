@@ -298,6 +298,10 @@ label.chk{flex-direction:row;align-items:center;gap:9px;color:var(--ink);font-si
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .seg button{border:0;background:transparent;padding:8px 14px;cursor:pointer;font-weight:500;color:var(--muted)}
 .seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.pagbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:70;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.25);max-width:min(640px,94vw)}
+.pagbar b{font-weight:600}.pagbar .btn{border-color:transparent}.pagbar .btn:not(.pri){background:#fff;color:var(--ink)}
+@media (min-width:821px){.pagbar{bottom:24px}}
+body:has(.pagbar) .toast{bottom:calc(150px + env(safe-area-inset-bottom,0px))}@media (min-width:821px){body:has(.pagbar) .toast{bottom:92px}}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:80;font-size:14px;max-width:min(92vw,520px);box-shadow:var(--shadow)}
 @media (min-width:821px){.toast{bottom:28px}}
 @media (prefers-reduced-motion:no-preference){.modal{animation:up .18s ease-out}@keyframes up{from{transform:translateY(10px);opacity:0}}}
@@ -465,6 +469,7 @@ function sbApi(){
     async fotoUrls(paths){if(!paths.length)return{};const out={};for(let i=0;i<paths.length;i+=100){const r=ck(await sb.storage.from('fotos').createSignedUrls(paths.slice(i,i+100),7200));r.forEach(x=>{if(x.signedUrl)out[x.path]=x.signedUrl})}return out},
     async fotoUp(path,blob){ck(await sb.storage.from('fotos').upload(path,blob,{contentType:'image/jpeg'}))},
     async fotoDel(paths){ck(await sb.storage.from('fotos').remove(paths))},
+    async nfse(body){const r=await sb.functions.invoke('nfse-emitir',{body});if(r.error)throw new Error('Função de notas indisponível (ainda não publicada?)');return r.data},
     async savePush(row){return ck(await sb.from('push_subscriptions').upsert(row,{onConflict:'endpoint'}).select().single())}
   };
 }
@@ -507,6 +512,7 @@ function demoApi(){
     fotos:(()=>{const im=(a,b,t)=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400"><rect width="600" height="400" fill="#1c1917"/><ellipse cx="300" cy="200" rx="250" ry="120" fill="${a}"/><path d="M90 200 Q300 ${t?330:300} 510 200 Q300 ${t?250:240} 90 200Z" fill="#3b1f1f"/>${[0,1,2,3,4,5,6,7].map(i=>`<rect x="${150+i*38}" y="${188-(i>1&&i<6?10:0)}" width="34" height="${i>1&&i<6?62:48}" rx="9" fill="${b}"/>`).join('')}</svg>`);
       const L=[['p1','Inicial sorriso',-40,'#c98f7f','#d9c9a3',0],['p1','Inicial frontal',-40,'#c08878','#d6c49c',1],['p1','Inicial lateral',-40,'#c9917f','#d8c8a0',0],['p1','Simulação',-14,'#c98f7f','#efe9dc',0],['p1','Final sorriso',-1,'#c98f7f','#fbfaf6',0],['p1','Final frontal',-1,'#c08878','#fbfaf6',1],['p3','Inicial',-20,'#c08878','#dccba6',0]];
       return L.map(([pid,nome,d,a,b,t],i)=>({id:'f'+i,paciente_id:pid,nome,etapa:/^Inicial/.test(nome)?'Inicial':/^Final/.test(nome)?'Final':'Simulação',path:im(a,b,t),thumb_path:im(a,b,t),data:dd(d),criado_em:new Date(Date.now()+d*864e5).toISOString()}))})(),
+    notas_fiscais:[],
     pagamentos:[
       {id:'m1',paciente_id:'p1',tratamento_id:'t1',descricao:'Entrada (1/3)',valor:6000,forma:'pix',parcelas:1,vencimento:dd(-14),data_pagamento:dd(-14),status:'pago'},
       {id:'m2',paciente_id:'p1',tratamento_id:'t1',descricao:'Parcela (2/3)',valor:6000,forma:'cartao_credito',parcelas:1,vencimento:dd(-2),data_pagamento:null,status:'pendente'},
@@ -540,6 +546,7 @@ function demoApi(){
       Object.assign(r,p);return cl(r)},
     async remove(t,id){const r=db[t].find(x=>x.id===id);
       db[t]=db[t].filter(x=>x.id!==id)},
+    async nfse(b){const n=db.notas_fiscais.find(x=>x.id===b.nota_id);if(b.acao==='emitir'){Object.assign(n,{status:'emitida',numero:'SIMULADO-'+(db.notas_fiscais.indexOf(n)+1),teste:true,pdf_url:'https://exemplo.com/nota-simulada.pdf'})}return{ok:true,simulacao:true}},
     async fotoUrls(paths){return Object.fromEntries(paths.map(p=>[p,p]))},
     async fotoUp(path,blob){FOTOBLOB[path]=URL.createObjectURL(blob)},
     async fotoDel(){}
@@ -549,7 +556,7 @@ const FOTOBLOB={};
 const api=DEMO?demoApi():sbApi();
 
 /* ===================== estado ===================== */
-const S={agAll:[],feitos:[],alunos:[],cq:'',canFin:false,fin:[],trAll:[],mes:ymd(new Date()).slice(0,7),fst:'',fq:'',hide:false,anam:{},user:null,view:'agenda',date:todayD(),prof:'',equipe:[],pac:[],appts:[],pid:null,tab:'dados',f:null,busca:'',loading:false,confirm:null,modal:null,pendHoje:[]};
+const S={agAll:[],feitos:[],alunos:[],cq:'',canFin:false,fin:[],trAll:[],mes:ymd(new Date()).slice(0,7),fst:'',fq:'',hide:false,anam:{},user:null,view:'agenda',date:todayD(),prof:'',equipe:[],pac:[],appts:[],pid:null,tab:'dados',f:null,busca:'',loading:false,confirm:null,modal:null,pendHoje:[],notas:[],notasOff:false};
 const pacById=id=>S.pac.find(p=>p.id===id);
 const eqById=id=>S.equipe.find(p=>p.id===id);
 const pacLabel=p=>`${p.nome} · #${p.codigo}`;
@@ -608,7 +615,8 @@ async function loadFicha(){
   S.f={an:an[0]||null,tr,ev,ag,ft};S.anam[id]=an[0]?.conteudo;render();
 }
 async function loadFin(){
-  [S.fin,S.trAll]=await Promise.all([api.list('pagamentos',{order:[['vencimento',true]]}),api.list('tratamentos')]);
+  let nf;[S.fin,S.trAll,nf]=await Promise.all([api.list('pagamentos',{order:[['vencimento',true]]}),api.list('tratamentos'),api.list('notas_fiscais',{order:[['criado_em',false]]}).catch(()=>null)]);
+  S.notasOff=nf===null;S.notas=nf||[];
 }
 async function loadContatos(){
   const from=new Date();from.setFullYear(from.getFullYear()-3);
@@ -619,7 +627,7 @@ async function loadCursos(){S.alunos=await api.list('alunos_curso',{order:[['nom
 async function go(view){
   if(view==='cursos'&&!S.canFin)view='agenda';
   if(view==='fin'&&!S.canFin)view='agenda';
-  S.view=view;S.modal=null;render();
+  S.view=view;S.modal=null;S.pagFooter=null;render();
   if(view==='agenda'){await run(loadDay);render()}
   if(view==='pacientes'||view==='equipe'||view==='procs'){await run(loadBase);render()}
   if(view==='fin'){await run(async()=>{await loadBase();await loadFin()});render()}
@@ -635,8 +643,39 @@ async function enter(email){
   }
   await run(async()=>{await loadBase();await loadDay();await loadPendHoje()});
   S.loading=false;S.view='agenda';render();
-  setupPush();
+  setupPush();startAuto();
   if(!S._pendTimer)S._pendTimer=setInterval(()=>{if(S.user)run(loadPendHoje).then(render)},5*60*1000);
+}
+
+/* ===================== atualização automática ===================== */
+async function refreshAtual(force){
+  if(!S.user||S.loading||DEMO)return;
+  const ae=document.activeElement,digitando=ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+  if(!force&&(S.modal||digitando||document.hidden||(S.view==='ficha'&&S.tab==='dados')))return;
+  const v=S.view;
+  await run(async()=>{
+    if(v==='agenda'){await loadDay();await loadPendHoje()}
+    else if(v==='pacientes'||v==='equipe'||v==='procs')await loadBase();
+    else if(v==='fin'){await loadBase();await loadFin()}
+    else if(v==='contatos'){await loadBase();await loadContatos()}
+    else if(v==='cursos')await loadCursos();
+    else if(v==='ficha')await loadFicha();
+  });
+  if(S.view===v&&!S.modal)render();
+}
+async function checkVersion(manual){
+  try{
+    const t=await (await fetch('index.html?v='+Date.now(),{cache:'no-store'})).text();
+    let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;
+    if(S._ver==null){S._ver=h;if(manual)toast('Dados atualizados — você já está na versão mais recente');return}
+    if(h!==S._ver){S.novaVersao=true;render();if(manual)toast('Há uma nova versão do app — clique em "Atualizar agora"')}
+    else if(manual)toast('Dados atualizados — você já está na versão mais recente');
+  }catch(e){}
+}
+function startAuto(){
+  if(S._auto)return;S._auto=setInterval(()=>{refreshAtual(false)},60*1000);
+  setInterval(()=>{checkVersion(false)},10*60*1000);checkVersion(false);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAtual(false)});
 }
 
 /* ===================== renderização ===================== */
@@ -650,8 +689,9 @@ function render(){
   root.innerHTML=`<div class="app">
    <aside class="rail"><img src="${LOGO}" alt="FB Clinic">
      <nav class="nav" aria-label="Principal">${nav.map(([k,l,i])=>`<button data-act="go" data-v="${k}"${cur===k?' aria-current="page"':''}>${i}${l}${k==='agenda'&&S.pendHoje?.length?`<span class="pendbadge">${S.pendHoje.length}</span>`:''}</button>`).join('')}</nav>
-     <div class="foot"><span class="small muted">${esc(S.user)}</span><button class="btn sm" data-act="logout">${IC.out}Sair</button></div></aside>
-   <main>${DEMO?'<div class="demo">Modo demonstração: dados de exemplo, nada é salvo. A versão da clínica grava tudo no banco de dados.</div>':''}${body}</main>
+     <div class="foot"><span class="small muted">${esc(S.user)}</span><button class="btn sm" data-act="atualizar" title="Atualizar os dados e verificar nova versão do app">↻ Atualizar</button><button class="btn sm" data-act="logout">${IC.out}Sair</button></div></aside>
+   <main>${S.novaVersao?'<div class="demo" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Há uma nova versão do app disponível.<button class="btn sm pri" data-act="recarregar">Atualizar agora</button></div>':''}${DEMO?'<div class="demo">Modo demonstração: dados de exemplo, nada é salvo. A versão da clínica grava tudo no banco de dados.</div>':''}${body}</main>
+   ${pagBar()}
    <nav class="tabbar" aria-label="Principal" style="--n:${tabs.length+1}">${tabs.map(([k,l,i])=>`<button data-act="go" data-v="${k}"${cur===k?' aria-current="page"':''}>${i}${l}${k==='agenda'&&S.pendHoje?.length?`<span class="pendbadge">${S.pendHoje.length}</span>`:''}</button>`).join('')}<button data-act="menu"${['contatos','cursos','equipe'].includes(cur)?' aria-current="page"':''}>${IC.menu}Menu</button></nav>
    ${S.view==='agenda'&&!S.loading?'<button class="fab" data-act="appt" data-new="1" aria-label="Novo agendamento"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>':''}
   </div>${S.modal||''}`;
@@ -750,7 +790,7 @@ function vFicha(){
   return`<div class="head"><button class="btn sm" data-act="go" data-v="pacientes">‹ Pacientes</button><span class="spacer"></span>
      <button class="btn pri" data-act="appt" data-new="1" data-pid="${p.id}">+ Agendar</button></div>
    <div class="row fh" style="gap:14px">${temAlerta(p.id)?alBtn(p.id,'lg'):''}<span class="avatar" style="width:54px;height:54px;font-size:19px">${esc(ini(p.nome))}</span>
-     <div style="min-width:0"><h1 style="overflow-wrap:anywhere">${esc(p.nome)}</h1><div class="muted small">Paciente #${p.codigo}${i!=null?' · '+idadeTxt(p.data_nascimento):''}${p.celular?' · '+esc(p.celular):''}</div></div></div>
+     <div style="min-width:0"><h1 style="overflow-wrap:anywhere">${esc(p.nome)}</h1><div class="muted small">Paciente #${p.codigo}${i!=null?' · '+idadeTxt(p.data_nascimento):''}${p.celular?' · '+esc(p.celular):''}</div>${waLink(p,'')?`<a class="btn sm" style="margin-top:8px;display:inline-flex" href="${esc(waLink(p,'Olá, '+nomeCurto(p)+'! Tudo bem?'))}" target="_blank" rel="noopener">${IC.msg}WhatsApp</a>`:'<div class="small muted" style="margin-top:6px">Sem telefone cadastrado</div>'}</div></div>
    <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${S.tab===k}" data-act="tab" data-t="${k}">${l}</button>`).join('')}</div>${body}`;
 }
 function tDados(p){
@@ -983,6 +1023,90 @@ function finChart(all){
   return`<div class="chart"><div class="lg"><span><i style="background:var(--c1)"></i>Recebido (pela data do pagamento)</span><span><i style="background:var(--c2)"></i>A receber (pelo vencimento)</span></div>
    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita recebida e parcelas a receber por mês">${g}${bars}${lab}</svg></div>`;
 }
+
+/* ===================== notas fiscais (NFS-e) ===================== */
+const NF_ST={dispensada:['','Sem nota (dispensada)'],pendente:['warn','Aguardando envio'],processando:['info','Processando'],emitida:['ok','Emitida'],erro:['bad','Erro'],cancelada:['','Cancelada']};
+const cpfOk=v=>{const c=String(v||'').replace(/\D/g,'');if(c.length!==11||/^(\d)\1+$/.test(c))return false;
+  const d=n=>{let t=0;for(let i=0;i<n;i++)t+=+c[i]*(n+1-i);const r=(t*10)%11;return r===10?0:r};return d(9)===+c[9]&&d(10)===+c[10]};
+const cpfFmt=v=>{const c=String(v||'').replace(/\D/g,'').slice(0,11);return c.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2')};
+function notaGrupos(){
+  const ativas=S.notas.filter(n=>n.status!=='cancelada'),m=new Map();
+  for(const x of S.fin.filter(x=>x.status==='pago')){const k=x.tratamento_id?'t:'+x.tratamento_id:'p:'+x.id;if(!m.has(k))m.set(k,[]);m.get(k).push(x)}
+  const out=[];
+  for(const [k,arr] of m){
+    const id=k.slice(2);if(ativas.some(n=>k[0]==='t'?n.tratamento_id===id:n.pagamento_id===id))continue;
+    arr.sort((a,b)=>(a.data_pagamento||'')<(b.data_pagamento||'')?-1:1);
+    const pago=arr.reduce((t,x)=>t+Number(x.valor),0),t=k[0]==='t'?S.trAll.find(t=>t.id===id):null;
+    out.push({k,arr,t,p:pacById(arr[0].paciente_id),pago,valor:t?Number(t.valor):pago,comp:arr[0].data_pagamento||ymd(new Date())});
+  }
+  return out.sort((a,b)=>(b.comp||'')<(a.comp||'')?-1:1);
+}
+/* ===================== registrar pagamento recebido ===================== */
+const pacTodos=()=>[...S.pac].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+const pacLabelTodos=p=>pacLabel(p)+(p.ativo===false?' (inativo)':'');
+function recPend(pid){
+  const L=S.fin.filter(x=>x.paciente_id===pid&&x.status==='pendente').sort((a,b)=>(a.vencimento||'9999')<(b.vencimento||'9999')?-1:1);
+  if(!L.length)return'';
+  return`<div class="card" style="margin:0"><b>Parcelas combinadas em aberto</b><div class="small muted" style="margin-bottom:6px">Se o paciente pagou uma destas, é só marcar:</div>${L.map(x=>`<div class="row" style="gap:8px;margin-top:6px"><span style="flex:1;min-width:0" class="small">${esc(x.descricao||'Pagamento')} · ${FORMAS[x.forma]||''}${x.vencimento?' · vence '+dBR(x.vencimento):''}<br><b class="num">${mny(x.valor)}</b></span><button class="btn sm pri" type="button" data-act="recpagar" data-id="${x.id}">Marcar como pago</button></div>`).join('')}</div>`;
+}
+function recTratOpts(pid){return'<option value="">—</option>'+S.trAll.filter(t=>t.paciente_id===pid&&t.status!=='cancelado').map(t=>`<option value="${t.id}">${esc(t.descricao)}</option>`).join('')}
+function recpagModal(pid){
+  const p=pid?pacById(pid):null;
+  simpleModal('Registrar pagamento',`<div class="grid"><label class="wide">Paciente<input name="paciente" id="rppac" list="dlrp" autocomplete="off" placeholder="Digite o nome ou código" required value="${p?esc(pacLabelTodos(p)):''}"></label>
+   <datalist id="dlrp">${pacTodos().map(x=>`<option value="${esc(pacLabelTodos(x))}"></option>`).join('')}</datalist></div>
+   <div id="rppend">${p?recPend(p.id):''}</div>
+   <div class="small muted">Para um pagamento novo, preencha abaixo:</div>
+   <div class="grid"><label class="wide">Tratamento (opcional)<select name="tratamento_id" id="rptr">${recTratOpts(p?.id)}</select></label>
+   <label class="wide">Descrição<input name="descricao" placeholder="Ex.: Entrada, consulta, parcela"></label>
+   <label>Valor recebido (R$)<input name="valor" type="number" step="0.01" min="0.01" required></label><label>Forma<select name="forma">${opts(FORMAS,'pix')}</select></label>
+   <label>Data do pagamento<input name="data" type="date" required value="${ymd(new Date())}"></label></div>`,'recpag')}
+function pagBar(){
+  if(!S.pagFooter||!S.canFin)return'';
+  const p=pacById(S.pagFooter);if(!p)return'';
+  return`<div class="pagbar" role="region" aria-label="Pagamento"><span>Houve pagamento de <b>${esc(nomeCurto(p))}</b> hoje?</span><button class="btn sm pri" data-act="recpag" data-pid="${p.id}">Registrar pagamento</button><button class="btn sm" data-act="pagbarx">Não houve</button></div>`;
+}
+function notaWa(n){
+  const p=pacById(n.paciente_id);if(!p)return'';
+  const l=waLink(p,`Olá, ${nomeCurto(p)}! Segue a sua nota fiscal${n.numero?' nº '+n.numero:''} da FB Clinic: ${n.pdf_url}`);
+  return l?`<a class="btn sm" href="${esc(l)}" target="_blank" rel="noopener" title="Abre o WhatsApp do paciente com a nota">${IC.msg}Enviar no WhatsApp</a>`:'<span class="small muted">Paciente sem telefone</span>';
+}
+function notasSec(){
+  if(S.notasOff)return`<div class="card" style="margin-top:18px"><h2>Notas fiscais</h2><div class="small muted">A tabela de notas ainda não foi criada no banco de dados.</div></div>`;
+  const g=notaGrupos();
+  const pend=g.map(x=>`<div class="item" style="cursor:default;flex-wrap:wrap"><span style="min-width:0;flex:1 1 220px"><span class="nm">${esc((x.p?.nome||'Paciente').replace(' (exemplo)',''))}</span><br><span class="small muted">${esc(x.t?.descricao||x.arr[0].descricao||'Pagamento')} · pago em ${dBR(x.comp)}</span></span><span class="num" style="font-weight:600">${mny(x.valor)}</span><button class="btn sm pri" data-act="notaconf" data-k="${x.k}">Lançar nota</button><button class="btn sm ghost" data-act="notanao" data-k="${x.k}">Não lançar</button></div>`).join('');
+  const lst=S.notas.map(n=>{const [c,l]=NF_ST[n.status]||['',n.status];
+    return`<div class="item" style="cursor:default;flex-wrap:wrap"><span style="min-width:0;flex:1 1 220px"><span class="nm">${esc(n.tomador_nome)}</span><br><span class="small muted">${n.status==='dispensada'?'Decidido não lançar nota deste tratamento':esc(n.descricao)+' · competência '+dBR(n.competencia)}${n.numero?' · nº '+esc(n.numero):''}${n.erro?' · '+esc(n.erro):''}</span></span><span class="num" style="font-weight:600">${mny(n.valor)}</span>
+    ${n.teste?'<span class="pill info">Teste</span>':''}<span class="pill ${c}">${l}</span>
+    ${n.status==='dispensada'?`<button class="btn sm" data-act="notaretomar" data-id="${n.id}">Lançar nota agora</button>`:''}
+    ${n.status==='pendente'||n.status==='erro'?`<button class="btn sm" data-act="notaenviar" data-id="${n.id}">${n.status==='erro'?'Tentar de novo':'Enviar'}</button>`:''}
+    ${n.status==='processando'?`<button class="btn sm" data-act="notastatus" data-id="${n.id}">Atualizar</button>`:''}
+    ${n.pdf_url?`<a class="btn sm" href="${esc(n.pdf_url)}" target="_blank" rel="noopener">PDF</a>`:''}
+    ${n.pdf_url&&n.status==='emitida'?notaWa(n):''}
+    ${n.status!=='cancelada'&&n.status!=='dispensada'?`<button class="btn sm ghost" data-act="notacancel" data-id="${n.id}">Marcar cancelada</button>`:''}</div>`}).join('');
+  return`<div style="margin-top:22px"><div class="head"><h1 style="font-size:20px">Notas fiscais</h1></div>
+   <h3 style="margin:8px 0">Pagamentos sem nota (${g.length})</h3><div class="list">${pend||'<div class="empty">Tudo em dia: nenhum pagamento recebido está sem nota.</div>'}</div>
+   <h3 style="margin:18px 0 8px">Notas geradas</h3><div class="list">${lst||'<div class="empty">Nenhuma nota gerada ainda.</div>'}</div></div>`;
+}
+async function dispensarNota(k){
+  const g=notaGrupos().find(x=>x.k===k);if(!g)return false;
+  const p=g.p||{};
+  const r=await run(()=>api.insert('notas_fiscais',{paciente_id:g.arr[0].paciente_id,tratamento_id:k[0]==='t'?k.slice(2):null,pagamento_id:g.arr[0].id,tomador_nome:(p.nome||'Paciente').replace(' (exemplo)',''),tomador_cpf:'',descricao:'Sem nota fiscal (dispensada)',valor:g.valor>0?g.valor:g.pago,competencia:g.comp,status:'dispensada',teste:false}),'Combinado: sem nota fiscal para este tratamento');
+  return !!r;
+}
+function notaModal(k){
+  const g=notaGrupos().find(x=>x.k===k);if(!g)return;
+  const p=g.p||{};
+  openModal(`<div class="row"><h2>Conferir nota fiscal</h2><span class="spacer"></span><button class="btn sm ghost" data-act="mclose" aria-label="Fechar">✕</button></div>
+  <form data-submit="nota" data-id="${k}" style="display:flex;flex-direction:column;gap:14px">
+   <div class="small muted">Serviço: Tratamento Odontológico (04.12.01) · Balneário Camboriú · Simples Nacional. Uma nota pelo valor total do tratamento.</div>
+   <label>Nota em nome de<select data-change="notatom" id="ntom"><option value="p">Do próprio paciente</option><option value="o">De outra pessoa</option></select></label>
+   <div class="grid"><label class="wide">Nome<input name="nome" id="nnome" required value="${esc((p.nome||'').replace(' (exemplo)',''))}"></label>
+    <label>CPF<input name="cpf" id="ncpf" required inputmode="numeric" placeholder="000.000.000-00" value="${esc(cpfFmt(p.cpf))}"></label>
+    <label>Valor total (R$)<input name="valor" type="number" step="0.01" min="0.01" required value="${g.valor}"></label>
+    <label>Competência (data do 1º pagamento)<input name="competencia" type="date" required value="${esc(g.comp)}"></label>
+    <label class="wide">Descrição<input name="descricao" required value="Tratamento Odontológico"></label></div>
+   <div class="row"><button class="btn pri" type="submit">Lançar nota</button><button class="btn" type="button" data-act="notanao" data-k="${k}">Não lançar nota</button><button class="btn ghost" type="button" data-act="mclose">Decidir depois</button></div></form>`);
+}
 function vFin(){
   const all=S.fin.filter(x=>x.status!=='cancelado').map(x=>({...x,_st:pst(x)}));
   const inM=d=>!S.mes||(d||'').startsWith(S.mes);
@@ -994,7 +1118,8 @@ function vFin(){
   const per=S.mes?mesLbl(S.mes):'todos os meses';
   return`<div class="head"><h1>Financeiro</h1>
     <button class="btn" data-act="hidevals" aria-pressed="${S.hide}">${S.hide?'Mostrar valores':'Ocultar valores'}</button>
-    <button class="btn pri" data-act="newpag">+ Nova forma de pagamento</button></div>
+    <button class="btn" data-act="newpag">+ Nova forma de pagamento</button>
+    <button class="btn pri" data-act="recpag">+ Registrar pagamento</button></div>
    <div class="dnav" style="margin-bottom:12px"><button class="btn sm" data-act="mes" data-n="-1" aria-label="Mês anterior">‹</button>
      <input type="month" id="fmes" data-change="mes" value="${S.mes}" style="width:auto" aria-label="Mês">
      <button class="btn sm" data-act="mes" data-n="1" aria-label="Próximo mês">›</button>
@@ -1008,7 +1133,8 @@ function vFin(){
    ${finReports(all,inM)}
    <div class="row" style="margin-bottom:12px"><select data-change="fst" style="width:auto" aria-label="Situação"><option value="">Todas as situações</option><option value="pendente"${S.fst==='pendente'?' selected':''}>A vencer</option><option value="atrasado"${S.fst==='atrasado'?' selected':''}>Atrasados</option><option value="pago"${S.fst==='pago'?' selected':''}>Pagos</option><option value="cancelado"${S.fst==='cancelado'?' selected':''}>Cancelados</option></select>
      <input id="fq" type="search" placeholder="Buscar por paciente ou descrição" value="${esc(S.fq)}" style="flex:1 1 220px;width:auto" autocomplete="off"></div>
-   <div id="fbody">${finBody()}</div>`;
+   <div id="fbody">${finBody()}</div>
+   ${notasSec()}`;
 }
 
 function repRows(map,money){
@@ -1271,12 +1397,12 @@ const A={
     if(!ok)return;
     closeModal();S.pid=a.paciente_id;
     await run(loadDay);await run(loadPendHoje);if(S.view==='ficha')await run(loadFicha);render();
-    const p=pacById(a.paciente_id);
+    const p=pacById(a.paciente_id);if(S.canFin)await run(loadFin);
     simpleModal('Evolução'+(p?' — '+esc(p.nome.replace(' (exemplo)','')):''),evolForm(null,a),'saveevol');
   },
-  fastevol(d){
+  async fastevol(d){
     const a=S.pendHoje.find(x=>x.id===d.id);if(!a)return;
-    S.pid=a.paciente_id;const p=pacById(a.paciente_id);
+    S.pid=a.paciente_id;const p=pacById(a.paciente_id);if(S.canFin)await run(loadFin);
     simpleModal('Evolução'+(p?' — '+esc(p.nome.replace(' (exemplo)','')):''),evolForm(null,a),'saveevol');
   },
   alertas(d){
@@ -1316,7 +1442,7 @@ const A={
   editproc(d){const p=S.procs.find(x=>x.id===d.id);if(p)simpleModal('Editar procedimento',procForm(p),'editproc',p.id)},
   async delproc(d){S.confirm=null;await run(()=>api.remove('procedimentos',d.id),'Procedimento excluído');await run(loadBase);render()},
   fpick(d){const k=S.fsel.indexOf(d.id);if(k>=0)S.fsel.splice(k,1);else S.fsel.push(d.id);if(S.fsel.length===2){fotoCmp();S.fcmp=false;setTimeout(()=>{S.fsel=[]},0)}else render()},
-  newevol(){simpleModal('Nova evolução',evolForm(null),'saveevol')},
+  async newevol(){if(S.canFin)await run(loadFin);simpleModal('Nova evolução',evolForm(null),'saveevol')},
   editevol(d){const e=S.f.ev.find(x=>x.id===d.id);simpleModal('Editar evolução',evolForm(e),'saveevol',e.id)},
   async delevol(d){await run(()=>api.remove('evolucoes',d.id),'Evolução excluída');S.confirm=null;await run(loadFicha);await run(loadPendHoje);render()},
   newpag(){
@@ -1328,9 +1454,21 @@ const A={
      <label>Valor total (R$)<input name="valor" type="number" step="0.01" min="0.01" required></label><label>Forma<select name="forma">${opts(FORMAS,'pix')}</select></label>
      <label>Dividir em vencimentos mensais<input name="n" type="number" min="1" max="36" value="1"></label><label>1º vencimento<input name="vencimento" type="date" value="${ymd(new Date())}"></label>
      <label class="chk wide"><input type="checkbox" name="pago1">A primeira parcela já foi paga</label></div>`,'newpag')},
-  async pagar(d){await run(()=>api.update('pagamentos',d.id,{status:'pago',data_pagamento:ymd(new Date())}),'Pagamento registrado');await run(loadFin);render()},
+  async pagar(d){await run(()=>api.update('pagamentos',d.id,{status:'pago',data_pagamento:ymd(new Date())}),'Pagamento registrado');await run(loadFin);render();
+    const k=(S.fin.find(x=>x.id===d.id)||{}).tratamento_id?'t:'+S.fin.find(x=>x.id===d.id).tratamento_id:'p:'+d.id;if(!S.notasOff&&notaGrupos().some(x=>x.k===k))notaModal(k)},
+  notaconf(d){notaModal(d.k)},
+  async notanao(d){S.modal=null;if(await dispensarNota(d.k)){await run(loadFin)}render()},
+  async notaretomar(d){await run(()=>api.remove('notas_fiscais',d.id),'Voltou para a lista de pagamentos sem nota');await run(loadFin);render()},
+  async recpag(d){S.pagFooter=null;if(S.canFin)await run(loadFin);recpagModal(d.pid)},
+  async recpagar(d){S.modal=null;S.pagFooter=null;await A.pagar(d)},
+  pagbarx(){S.pagFooter=null;render()},
+  async notaenviar(d){const r=await run(()=>api.nfse({acao:'emitir',nota_id:d.id}));await run(loadFin);render();notaMsg(r)},
+  async notastatus(d){const r=await run(()=>api.nfse({acao:'status',nota_id:d.id}));await run(loadFin);render();if(r&&r.ok)toast('Situação atualizada')},
+  async notacancel(d){if(!confirm('Marcar esta nota como cancelada aqui no sistema? (O cancelamento na prefeitura/Notaas é feito à parte.)'))return;await run(()=>api.update('notas_fiscais',d.id,{status:'cancelada'}),'Nota marcada como cancelada');await run(loadFin);render()},
   async desfazerpag(d){await run(()=>api.update('pagamentos',d.id,{status:'pendente',data_pagamento:null}),'Pagamento voltou para pendente');await run(loadFin);render()},
   async cancelpag(d){await run(()=>api.update('pagamentos',d.id,{status:'cancelado'}),'Pagamento cancelado');await run(loadFin);render()},
+  async atualizar(){toast('Atualizando…');await refreshAtual(true);await checkVersion(true)},
+  recarregar(){location.reload()},
   mes(d){const n=+d.n;if(n===0)S.mes='';else{const [y,m]=(S.mes||ymd(new Date()).slice(0,7)).split('-').map(Number);const x=new Date(y,m-1+n,1);S.mes=`${x.getFullYear()}-${pad(x.getMonth()+1)}`}render()},
   veratrasados(){S.mes='';S.fst='atrasado';render()},
   faltacombinar(){const L=faltaCombinar();
@@ -1345,9 +1483,32 @@ function evolForm(e,appt){
   const data=e?.data||(appt?ymd(new Date(appt.inicio)):ymd(new Date()));
   const prof=e?.profissional_id||appt?.profissional_id||defProf();
   return`<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label>Data<input type="date" name="data" value="${data}" required></label>${profSel(prof)}
-  <label class="wide">O que foi feito<textarea name="descricao" required style="min-height:200px" placeholder="O que foi realizado, material usado, observações…">${esc(e?.descricao||'')}</textarea></label></div>`;
+  <label class="wide">O que foi feito<textarea name="descricao" required style="min-height:200px" placeholder="O que foi realizado, material usado, observações…">${esc(e?.descricao||'')}</textarea></label>
+  ${!e&&S.canFin?evolPag(appt?.paciente_id||S.pid):''}</div>`;
+}
+function evolPag(pid){
+  const pend=S.fin.filter(x=>x.paciente_id===pid&&x.status==='pendente').sort((a,b)=>(a.vencimento||'9999')<(b.vencimento||'9999')?-1:1);
+  return`<div class="wide card" style="margin:0;display:flex;flex-direction:column;gap:10px"><label>Houve pagamento hoje?<select name="pg" required data-change="evolpg"><option value="">— Escolha —</option><option value="nao">Não houve pagamento</option>${pend.map(x=>`<option value="${x.id}">Paciente pagou: ${esc(x.descricao||'Pagamento')} · ${brl(x.valor)}${x.vencimento?' (vence '+dBR(x.vencimento)+')':''}</option>`).join('')}<option value="novo">Registrar um novo pagamento</option></select></label>
+   <label id="pgnota" style="display:none">Nota fiscal deste tratamento<select name="pg_nota"><option value="sim">Lançar nota</option><option value="nao">Não lançar nota</option></select></label>
+   <div id="pgnovo" style="display:none"><div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label>Valor recebido (R$)<input name="pg_valor" type="number" step="0.01" min="0.01" inputmode="decimal"></label><label>Forma<select name="pg_forma">${opts(FORMAS,'pix')}</select></label>
+   <label class="wide">Tratamento (opcional)<select name="pg_trat">${recTratOpts(pid)}</select></label><label class="wide">Descrição<input name="pg_desc" placeholder="Ex.: Entrada, consulta, parcela"></label></div></div></div>`;
 }
 const SUB={
+  async recpag(fd){
+    const p=S.pac.find(x=>pacLabelTodos(x)===fd.paciente||pacLabel(x)===fd.paciente);
+    if(!p){toast('Escolha um paciente da lista.');return}
+    const row=clean({paciente_id:p.id,tratamento_id:fd.tratamento_id,descricao:fd.descricao||'Pagamento',valor:+fd.valor,forma:fd.forma,parcelas:1,vencimento:fd.data,data_pagamento:fd.data,status:'pago'});
+    const r=await run(()=>api.insert('pagamentos',row),'Pagamento registrado');if(!r)return;
+    S.pagFooter=null;closeModal();await run(loadFin);render();
+    const k=r.tratamento_id?'t:'+r.tratamento_id:'p:'+r.id;if(!S.notasOff&&notaGrupos().some(x=>x.k===k))notaModal(k)},
+  async nota(fd,k,f){
+    if(!cpfOk(fd.cpf)){toast('CPF inválido — confira os números');return}
+    const g=notaGrupos().find(x=>x.k===k);if(!g){closeModal();return}
+    const outra=f.querySelector('#ntom').value==='o';
+    const row={paciente_id:g.arr[0].paciente_id,tratamento_id:k[0]==='t'?k.slice(2):null,pagamento_id:g.arr[0].id,tomador_nome:fd.nome.trim(),tomador_cpf:fd.cpf.replace(/\D/g,''),tomador_outra_pessoa:outra,descricao:fd.descricao.trim(),valor:+fd.valor,competencia:fd.competencia};
+    const n=await run(()=>api.insert('notas_fiscais',row));if(!n)return;
+    closeModal();await run(loadFin);render();
+    const r=await run(()=>api.nfse({acao:'emitir',nota_id:n.id}));await run(loadFin);render();notaMsg(r)},
   async fotosend(fd){const {files,pid}=S.fpend||{};if(!files)return;S.fpend=null;closeModal();let n=0;
     for(const file of files){S.fup=`${n+1} de ${files.length}`;render();
       await run(async()=>{const [m,t]=await Promise.all([fotoBlob(file,1600,.82),fotoBlob(file,360,.7)]);const b=`p/${pid}/${Date.now()}_${n}`;
@@ -1369,7 +1530,20 @@ const SUB={
   async editproc(f,id){await run(()=>api.update('procedimentos',id,{nome:f.nome.trim(),especialidade:f.especialidade,valor:+f.valor}),'Procedimento atualizado');closeModal();await run(loadBase);render()},
   orcgen(f){orcGen(f)},
   async newtrat(f){await run(async()=>{await tratSaveProc(f);await api.insert('tratamentos',{...tratData(f),paciente_id:S.pid})},'Tratamento cadastrado');closeModal();await run(loadFicha)},
-  async saveevol(f,id){const row=clean({...f});if(id){await run(()=>api.update('evolucoes',id,row),'Evolução salva')}else await run(()=>api.insert('evolucoes',{...row,paciente_id:S.pid}),'Evolução registrada');closeModal();await run(loadFicha);await run(loadPendHoje);render()},
+  async saveevol(f,id){
+    const {pg,pg_valor,pg_forma,pg_trat,pg_desc,pg_nota,...resto}=f;const row=clean({...resto});
+    if(!id&&S.canFin&&pg==='novo'&&!(+pg_valor>0)){toast('Informe o valor do pagamento.');return}
+    let r;
+    if(id){r=await run(()=>api.update('evolucoes',id,row),'Evolução salva')}else r=await run(()=>api.insert('evolucoes',{...row,paciente_id:S.pid}),'Evolução registrada');
+    if(!r)return;
+    let pgFeito=null;
+    if(!id&&S.canFin&&pg&&pg!=='nao'){
+      const hoje=ymd(new Date());
+      if(pg==='novo')pgFeito=await run(()=>api.insert('pagamentos',clean({paciente_id:S.pid,tratamento_id:pg_trat,descricao:pg_desc||'Pagamento',valor:+pg_valor,forma:pg_forma,parcelas:1,vencimento:hoje,data_pagamento:hoje,status:'pago'})),'Pagamento registrado');
+      else pgFeito=await run(()=>api.update('pagamentos',pg,{status:'pago',data_pagamento:hoje}),'Pagamento registrado');
+    }
+    closeModal();await run(loadFicha);await run(loadPendHoje);
+    if(pgFeito){await run(loadFin);const k=pgFeito.tratamento_id?'t:'+pgFeito.tratamento_id:'p:'+pgFeito.id;render();if(!S.notasOff&&notaGrupos().some(x=>x.k===k)){if(pg_nota==='nao'){if(await dispensarNota(k)){await run(loadFin);render()}}else notaModal(k)}}else render()},
   async newpag(f){
     const p=S.pac.find(x=>pacLabel(x)===f.paciente);
     if(!p){toast('Escolha um paciente da lista.');return}
@@ -1398,7 +1572,11 @@ SUB.login=async(f,id,form)=>{
   try{if(DEMO)S.canFin=$('#lrole').value==='1';const em=DEMO?f.email:await api.login(f.email,f.senha);await enter(em)}
   catch(e){$('#lerr').textContent=/Invalid login/i.test(e.message||'')?'E-mail ou senha incorretos.':'Não foi possível entrar: '+(e.message||e);btn.disabled=false}
 };
+function notaMsg(r){if(!r)return;if(r.simulacao)toast('Simulação concluída — nada foi emitido de verdade');else if(r.ok===false)toast('Nota não emitida: '+(typeof r.erro==='string'?r.erro:'veja o motivo na lista'));else toast('Nota enviada')}
 const CH={
+  evolpg(el){const b=el.form.querySelector('#pgnovo');if(b)b.style.display=el.value==='novo'?'block':'none';const n=el.form.querySelector('#pgnota');if(n)n.style.display=el.value&&el.value!=='nao'?'block':'none'},
+  notatom(el){const f=el.form,g=notaGrupos().find(x=>x.k===f.dataset.id),p=g?.p||{};
+    if(el.value==='p'){f.nome.value=(p.nome||'').replace(' (exemplo)','');f.cpf.value=cpfFmt(p.cpf)}else{f.nome.value='';f.cpf.value='';f.nome.focus()}},
   fotoadd(el){const files=[...el.files].filter(f=>f.type.startsWith('image/'));if(!files.length)return;S.fpend={files,pid:el.dataset.pid};
     openModal(`<form data-submit="fotosend" style="display:flex;flex-direction:column;gap:14px"><h2>Adicionar ${files.length} foto${files.length>1?'s':''}</h2>
       <label>Etapa do tratamento<select name="etapa"><option value="">Sem etapa</option>${ETAPAS.map(e=>`<option>${e}</option>`).join('')}</select></label>
@@ -1448,6 +1626,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='dnasc'){const v=e.target.value,i=v?idade(v):null;$('#dage').textContent=idadeTxt(v);const r=$('#resp');if(r)r.classList.toggle('hide',!(v&&i<18));return}
   if(e.target.id==='cq'){S.cq=e.target.value;$('#clist').innerHTML=clist();return}
   if(e.target.id==='fq'){S.fq=e.target.value;$('#fbody').innerHTML=finBody();return}
+  if(e.target.id==='rppac'){const p=S.pac.find(x=>pacLabelTodos(x)===e.target.value);$('#rptr').innerHTML=recTratOpts(p?.id);$('#rppend').innerHTML=p?recPend(p.id):''}
   if(e.target.id==='pgpac'){const p=S.pac.find(x=>pacLabel(x)===e.target.value);$('#pgtr').innerHTML='<option value="">—</option>'+(p?S.trAll.filter(t=>t.paciente_id===p.id&&t.status!=='cancelado').map(t=>`<option value="${t.id}">${esc(t.descricao)}</option>`).join(''):'');return}
 if(e.target.id==='busca'){S.busca=e.target.value;const q=norm(S.busca.trim());
   const list=S.pac.filter(p=>p.ativo!==false).filter(p=>!q||norm(p.nome).includes(q)||String(p.codigo)===q||(p.cpf||'').includes(q)||(p.celular||'').includes(q));$('#plist').innerHTML=plist(list)}});
