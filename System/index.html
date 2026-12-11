@@ -1026,7 +1026,8 @@ function finChart(all){
 }
 
 /* ===================== notas fiscais (NFS-e) ===================== */
-const NF_ST={dispensada:['','Sem nota (dispensada)'],pendente:['warn','Aguardando envio'],processando:['info','Processando'],emitida:['ok','Emitida'],erro:['bad','Erro'],cancelada:['','Cancelada']};
+const NF_MANUAL=true; /* true = nota lançada à mão fora do sistema (sem Notaas); false = emissão automática pela Notaas */
+const NF_ST={dispensada:['','Sem nota'],pendente:['warn',NF_MANUAL?'A lançar':'Aguardando envio'],processando:['info','Processando'],emitida:['ok',NF_MANUAL?'Lançada':'Emitida'],erro:['bad','Erro'],cancelada:['','Cancelada']};
 const cpfOk=v=>{const c=String(v||'').replace(/\D/g,'');if(c.length!==11||/^(\d)\1+$/.test(c))return false;
   const d=n=>{let t=0;for(let i=0;i<n;i++)t+=+c[i]*(n+1-i);const r=(t*10)%11;return r===10?0:r};return d(9)===+c[9]&&d(10)===+c[10]};
 const cpfFmt=v=>{const c=String(v||'').replace(/\D/g,'').slice(0,11);return c.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2')};
@@ -1071,8 +1072,37 @@ function notaWa(n){
   const l=waLink(p,`Olá, ${nomeCurto(p)}! Segue a sua nota fiscal${n.numero?' nº '+n.numero:''} da FB Clinic: ${n.pdf_url}`);
   return l?`<a class="btn sm" href="${esc(l)}" target="_blank" rel="noopener" title="Abre o WhatsApp do paciente com a nota">${IC.msg}Enviar no WhatsApp</a>`:'<span class="small muted">Paciente sem telefone</span>';
 }
+function nfSoma(l){return l.reduce((t,n)=>t+Number(n.valor||0),0)}
+const nfProc=n=>{const t=n.tratamento_id?S.trAll.find(x=>x.id===n.tratamento_id):null;return t?t.descricao:(n.descricao&&n.descricao!=='Sem nota fiscal (dispensada)'?n.descricao:'Pagamento avulso')};
+function nfItem(n,pill,btns){
+  return`<div class="item" style="cursor:default;flex-wrap:wrap"><span style="min-width:0;flex:1 1 220px"><span class="nm">${esc(n.tomador_nome)}</span>${n.tomador_outra_pessoa?' <span class="pill">Em nome de outra pessoa</span>':''}<br><span class="small muted">${esc(nfProc(n))} · competência ${dBR(n.competencia)}${n.tomador_cpf?' · CPF '+esc(cpfFmt(n.tomador_cpf)):''}${n.numero?' · nota nº '+esc(n.numero):''}</span></span><span class="num" style="font-weight:600">${mny(n.valor)}</span>${n.teste?'<span class="pill info">Teste</span>':''}${pill}${btns}</div>`}
+function notasManual(){
+  const inM=d=>!S.mes||(d||'').startsWith(S.mes);
+  const dec=notaGrupos().filter(x=>inM(x.comp));
+  const nf=S.notas.filter(n=>inM(n.competencia));
+  const aLan=nf.filter(n=>['pendente','processando','erro'].includes(n.status)),lan=nf.filter(n=>n.status==='emitida'),sem=nf.filter(n=>n.status==='dispensada');
+  const per=S.mes?mesLbl(S.mes):'todos os meses';
+  const decV=dec.reduce((t,x)=>t+x.valor,0),naoQ=dec.length+aLan.length+sem.length,naoV=decV+nfSoma(aLan)+nfSoma(sem);
+  const lanRows=lan.map(n=>nfItem(n,'<span class="pill ok">Lançada</span>',`<button class="btn sm ghost" data-act="notadesf" data-id="${n.id}">Desfazer</button>`)).join('');
+  const decRows=dec.map(x=>`<div class="item" style="cursor:default;flex-wrap:wrap"><span style="min-width:0;flex:1 1 220px"><span class="nm">${esc((x.p?.nome||'Paciente').replace(' (exemplo)',''))}</span><br><span class="small muted">${esc(x.t?.descricao||x.arr[0].descricao||'Pagamento')} · pago em ${dBR(x.comp)}</span></span><span class="num" style="font-weight:600">${mny(x.valor)}</span><span class="pill warn">Falta decidir</span><button class="btn sm pri" data-act="notaja" data-k="${x.k}">Nota já lançada</button><button class="btn sm" data-act="notaconf" data-k="${x.k}">Vou lançar</button><button class="btn sm ghost" data-act="notanao" data-k="${x.k}">Sem nota</button></div>`).join('');
+  const lanBtns=n=>`<button class="btn sm" data-act="notacopiar" data-id="${n.id}">Copiar dados</button><button class="btn sm pri" data-act="notalancada" data-id="${n.id}">Marcar como lançada</button><button class="btn sm ghost" data-act="notasem" data-id="${n.id}">Sem nota</button>`;
+  const aLanRows=aLan.map(n=>nfItem(n,'<span class="pill warn">A lançar</span>',lanBtns(n))).join('');
+  const semRows=sem.map(n=>nfItem(n,'<span class="pill">Sem nota</span>',`<button class="btn sm" data-act="notaretomar" data-id="${n.id}">Reavaliar</button>`)).join('');
+  const sub=(t,c)=>`<div class="small muted" style="margin:12px 2px 6px;font-weight:600">${t} (${c})</div>`;
+  return`<div style="margin-top:22px"><div class="head"><h1 style="font-size:20px">Notas fiscais</h1></div>
+   <div class="small muted" style="margin-bottom:10px">Competência: ${per}. As notas são lançadas por você fora do sistema; aqui fica o controle do que já foi lançado e do que ainda não foi.</div>
+   <div class="sum"><div><small>Notas lançadas</small><b class="num" style="color:var(--ok)">${lan.length} · ${mny(nfSoma(lan))}</b></div><div><small>Não lançadas</small><b class="num" style="color:var(--bad)">${naoQ} · ${mny(naoV)}</b></div></div>
+   <h3 style="margin:18px 0 8px">Notas já lançadas (${lan.length})</h3>
+   <div class="list">${lanRows||'<div class="empty">Nenhuma nota lançada neste período.</div>'}${lan.length?`<div class="item" style="cursor:default;justify-content:flex-end;gap:14px"><span class="small muted">Total lançado em ${per}</span><span class="num" style="font-weight:700">${mny(nfSoma(lan))}</span></div>`:''}</div>
+   <h3 style="margin:22px 0 4px">Notas não lançadas (${naoQ}) · <span class="num">${mny(naoV)}</span></h3>
+   ${dec.length?sub('Pagos, falta decidir',dec.length)+`<div class="list">${decRows}</div>`:''}
+   ${aLan.length?sub('Vão ser lançadas',aLan.length)+`<div class="list">${aLanRows}</div>`:''}
+   ${sem.length?sub('Combinado sem nota',sem.length)+`<div class="list">${semRows}</div>`:''}
+   ${naoQ?'':'<div class="list"><div class="empty">Nada pendente: todas as notas estão lançadas ou marcadas como sem nota.</div></div>'}</div>`;
+}
 function notasSec(){
   if(S.notasOff)return`<div class="card" style="margin-top:18px"><h2>Notas fiscais</h2><div class="small muted">A tabela de notas ainda não foi criada no banco de dados.</div></div>`;
+  if(NF_MANUAL)return notasManual();
   const g=notaGrupos();
   const pend=g.map(x=>`<div class="item" style="cursor:default;flex-wrap:wrap"><span style="min-width:0;flex:1 1 220px"><span class="nm">${esc((x.p?.nome||'Paciente').replace(' (exemplo)',''))}</span><br><span class="small muted">${esc(x.t?.descricao||x.arr[0].descricao||'Pagamento')} · pago em ${dBR(x.comp)}</span></span><span class="num" style="font-weight:600">${mny(x.valor)}</span><button class="btn sm pri" data-act="notaconf" data-k="${x.k}">Lançar nota</button><button class="btn sm ghost" data-act="notanao" data-k="${x.k}">Não lançar</button></div>`).join('');
   const lst=S.notas.map(n=>{const [c,l]=NF_ST[n.status]||['',n.status];
@@ -1106,7 +1136,7 @@ function notaModal(k){
     <label>Valor total (R$)<input name="valor" type="number" step="0.01" min="0.01" required value="${g.valor}"></label>
     <label>Competência (data do 1º pagamento)<input name="competencia" type="date" required value="${esc(g.comp)}"></label>
     <label class="wide">Descrição<input name="descricao" required value="Tratamento Odontológico"></label></div>
-   <div class="row"><button class="btn pri" type="submit">Lançar nota</button><button class="btn" type="button" data-act="notanao" data-k="${k}">Não lançar nota</button><button class="btn ghost" type="button" data-act="mclose">Decidir depois</button></div></form>`);
+   <div class="row"><button class="btn pri" type="submit">${NF_MANUAL?'Marcar para lançar':'Lançar nota'}</button><button class="btn" type="button" data-act="notanao" data-k="${k}">Não lançar nota</button><button class="btn ghost" type="button" data-act="mclose">Decidir depois</button></div></form>`);
 }
 function vFin(){
   const all=S.fin.filter(x=>x.status!=='cancelado').map(x=>({...x,_st:pst(x)}));
@@ -1459,6 +1489,21 @@ const A={
     const k=(S.fin.find(x=>x.id===d.id)||{}).tratamento_id?'t:'+S.fin.find(x=>x.id===d.id).tratamento_id:'p:'+d.id;if(!S.notasOff&&notaGrupos().some(x=>x.k===k))notaModal(k)},
   notaconf(d){notaModal(d.k)},
   async notanao(d){S.modal=null;if(await dispensarNota(d.k)){await run(loadFin)}render()},
+  async notacopiar(d){const n=S.notas.find(x=>x.id===d.id);if(!n)return;
+    const txt=`Tomador: ${n.tomador_nome}\nCPF: ${cpfFmt(n.tomador_cpf)}\nServiço: ${n.descricao||'Tratamento Odontológico'} (04.12.01)\nValor: ${brl(n.valor)}\nCompetência: ${dBR(n.competencia)}`;
+    try{await navigator.clipboard.writeText(txt)}catch(e){const t=document.createElement('textarea');t.value=txt;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove()}
+    toast('Dados copiados')},
+  notalancada(d){const n=S.notas.find(x=>x.id===d.id);if(!n)return;
+    simpleModal('Marcar como lançada',`<div class="small muted">${esc(n.tomador_nome)} · ${brl(n.valor)}</div><label>Número da nota (opcional)<input name="numero" autocomplete="off" placeholder="Ex.: 123" value="${esc(n.numero||'')}"></label>`,'notalancada',n.id)},
+  notaja(d){const g=notaGrupos().find(x=>x.k===d.k);if(!g)return;const p=g.p||{};
+    simpleModal('Nota já lançada',`<div class="grid"><label class="wide">Paciente (tomador)<input name="nome" required value="${esc((p.nome||'').replace(' (exemplo)',''))}"></label>
+     <label class="wide">Procedimento<input name="descricao" required value="${esc(g.t?.descricao||g.arr[0].descricao||'Tratamento Odontológico')}"></label>
+     <label>Valor da nota<input name="valor" data-money inputmode="numeric" autocomplete="off" required value="${brl(g.valor)}"></label>
+     <label>Número da nota (opcional)<input name="numero" autocomplete="off" placeholder="Ex.: 123"></label>
+     <label>Data de emissão<input name="competencia" type="date" required value="${esc(g.comp)}"></label>
+     <label>CPF (opcional)<input name="cpf" inputmode="numeric" placeholder="000.000.000-00" value="${esc(cpfFmt(p.cpf))}"></label></div>`,'notaja',d.k)},
+  async notasem(d){await run(()=>api.update('notas_fiscais',d.id,{status:'dispensada'}),'Movida para "Sem nota"');await run(loadFin);render()},
+  async notadesf(d){await run(()=>api.update('notas_fiscais',d.id,{status:'pendente',numero:null}),'Voltou para "A lançar"');await run(loadFin);render()},
   async notaretomar(d){await run(()=>api.remove('notas_fiscais',d.id),'Voltou para a lista de pagamentos sem nota');await run(loadFin);render()},
   async recpag(d){S.pagFooter=null;if(S.canFin)await run(loadFin);recpagModal(d.pid)},
   async recpagar(d){S.modal=null;S.pagFooter=null;await A.pagar(d)},
@@ -1519,9 +1564,10 @@ const SUB={
     if(!cpfOk(fd.cpf)){toast('CPF inválido — confira os números');return}
     const g=notaGrupos().find(x=>x.k===k);if(!g){closeModal();return}
     const outra=f.querySelector('#ntom').value==='o';
-    const row={paciente_id:g.arr[0].paciente_id,tratamento_id:k[0]==='t'?k.slice(2):null,pagamento_id:g.arr[0].id,tomador_nome:fd.nome.trim(),tomador_cpf:fd.cpf.replace(/\D/g,''),tomador_outra_pessoa:outra,descricao:fd.descricao.trim(),valor:+fd.valor,competencia:fd.competencia};
-    const n=await run(()=>api.insert('notas_fiscais',row));if(!n)return;
+    const row={paciente_id:g.arr[0].paciente_id,tratamento_id:k[0]==='t'?k.slice(2):null,pagamento_id:g.arr[0].id,tomador_nome:fd.nome.trim(),tomador_cpf:fd.cpf.replace(/\D/g,''),tomador_outra_pessoa:outra,descricao:fd.descricao.trim(),valor:+fd.valor,competencia:fd.competencia,status:'pendente'};
+    const n=await run(()=>api.insert('notas_fiscais',row),NF_MANUAL?'Anotado para lançar':'');if(!n)return;
     closeModal();await run(loadFin);render();
+    if(NF_MANUAL)return;
     const r=await run(()=>api.nfse({acao:'emitir',nota_id:n.id}));await run(loadFin);render();notaMsg(r)},
   async fotosend(fd){const {files,pid}=S.fpend||{};if(!files)return;S.fpend=null;closeModal();let n=0;
     for(const file of files){S.fup=`${n+1} de ${files.length}`;render();
@@ -1541,6 +1587,12 @@ const SUB={
     await run(loadFicha)},
   async edittrat(f,id){await run(async()=>{await tratSaveProc(f);await api.update('tratamentos',id,tratData(f))},'Tratamento atualizado');closeModal();await run(loadFicha)},
   async newproc(f){await run(()=>api.insert('procedimentos',{nome:f.nome.trim(),especialidade:f.especialidade,valor:+f.valor,ativo:true}),'Procedimento adicionado');closeModal();await run(loadBase);render()},
+  async notaja(f,k){const g=notaGrupos().find(x=>x.k===k);if(!g){closeModal();return}
+    const val=moneyVal(f.valor);if(!(val>0)){toast('Informe o valor da nota.');return}
+    const cpf=(f.cpf||'').replace(/\D/g,'');if(cpf&&!cpfOk(cpf)){toast('CPF inválido — confira os números');return}
+    let ok=false;await run(async()=>{await api.insert('notas_fiscais',{paciente_id:g.arr[0].paciente_id,tratamento_id:k[0]==='t'?k.slice(2):null,pagamento_id:g.arr[0].id,tomador_nome:f.nome.trim(),tomador_cpf:cpf,tomador_outra_pessoa:false,descricao:f.descricao.trim(),valor:val,competencia:f.competencia,numero:(f.numero||'').trim()||null,status:'emitida',teste:false});ok=true},'Nota registrada como lançada');
+    if(!ok)return;closeModal();await run(loadFin);render()},
+  async notalancada(f,id){let ok=false;await run(async()=>{await api.update('notas_fiscais',id,{status:'emitida',numero:(f.numero||'').trim()||null});ok=true},'Nota marcada como lançada');if(!ok)return;closeModal();await run(loadFin);render()},
   async editpag(f,id){const val=moneyVal(f.valor);if(!(val>0)){toast('Informe o valor.');return}
     const pago=f.status==='pago';
     let ok=false;await run(async()=>{await api.update('pagamentos',id,{valor:val,forma:f.forma,vencimento:f.vencimento||null,status:f.status,data_pagamento:pago?(f.data_pagamento||ymd(new Date())):null});ok=true},'Pagamento atualizado');
