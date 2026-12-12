@@ -644,14 +644,18 @@ async function enter(email){
   await run(async()=>{await loadBase();await loadDay();await loadPendHoje()});
   S.loading=false;S.view='agenda';render();
   setupPush();startAuto();
-  if(!S._pendTimer)S._pendTimer=setInterval(()=>{if(S.user)run(loadPendHoje).then(render)},5*60*1000);
+  if(!S._pendTimer)S._pendTimer=setInterval(()=>{if(S.user&&!isEditing())run(loadPendHoje).then(render)},5*60*1000);
 }
 
 /* ===================== atualização automática ===================== */
+function isEditing(){
+  const ae=document.activeElement;
+  // modal aberto, campo com foco, ou numa aba da ficha com formulário próprio (não é modal): não atualiza por baixo do usuário
+  return!!(S.modal||(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))||(S.view==='ficha'&&['dados','anamnese','preferencias'].includes(S.tab)));
+}
 async function refreshAtual(force){
   if(!S.user||S.loading||DEMO)return;
-  const ae=document.activeElement,digitando=ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
-  if(!force&&(S.modal||digitando||document.hidden||(S.view==='ficha'&&S.tab==='dados')))return;
+  if(!force&&(isEditing()||document.hidden))return;
   const v=S.view;
   await run(async()=>{
     if(v==='agenda'){await loadDay();await loadPendHoje()}
